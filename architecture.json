@@ -426,6 +426,7 @@
     }
   ],
   "devLandmark": {
+    "version": 1,
     "nodes": [
       {
         "id": "demo-goal",
