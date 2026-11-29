@@ -1,0 +1,110 @@
+{
+  "version": 1,
+  "name": "Combine Shop · 02 · модули и вложенность",
+  "modules": [
+    {
+      "id": "web-client",
+      "name": "Web Client",
+      "description": "Браузерное приложение покупателя: каталог, корзина, оформление заказа. Демонстрационный компонент, не реализованный сервис.",
+      "x": 0,
+      "y": 160
+    },
+    {
+      "id": "api-gateway",
+      "name": "API Gateway",
+      "description": "Публичная HTTP-точка входа. Проверяет токен через Identity Service, маршрутизирует запросы.",
+      "x": 300,
+      "y": 160
+    },
+    {
+      "id": "identity-service",
+      "name": "Identity Service",
+      "description": "Проверка токенов и полномочий; учебный контракт проверки доступа.",
+      "x": 650,
+      "y": 0
+    },
+    {
+      "id": "order-service",
+      "name": "Order Service",
+      "description": "Создание заказа, идемпотентность по requestId, переход состояний после уведомления об оплате.",
+      "x": 650,
+      "y": 270
+    },
+    {
+      "id": "order-db",
+      "name": "Order Repository",
+      "description": "Логическое хранилище заказов; HTTP-интерфейс здесь учебная абстракция адаптера хранилища.",
+      "x": 1010,
+      "y": 370
+    },
+    {
+      "id": "event-bus",
+      "name": "Event Relay",
+      "description": "Асинхронная доставка событий с HTTP webhook; at-least-once, дубликаты допустимы.",
+      "x": 1010,
+      "y": 160
+    },
+    {
+      "id": "payment-service",
+      "name": "Payment Service",
+      "description": "Учебное подтверждение платежа. Не обрабатывает реальные деньги и не интегрируется с эквайером.",
+      "x": 1380,
+      "y": 20
+    },
+    {
+      "id": "notification-service",
+      "name": "Notification Service",
+      "description": "Получение событий о заказе и формирование демонстрационного уведомления.",
+      "x": 1380,
+      "y": 260
+    }
+  ],
+  "connections": [],
+  "schemeGroups": [
+    {
+      "id": "commerce-core",
+      "name": "Commerce Core",
+      "x": 820,
+      "y": 240,
+      "members": [
+        "order-service",
+        "order-db"
+      ],
+      "positions": {
+        "order-service": {
+          "x": 0,
+          "y": 0
+        },
+        "order-db": {
+          "x": 360,
+          "y": 100
+        }
+      }
+    },
+    {
+      "id": "integration-layer",
+      "name": "Integration Layer",
+      "x": 1000,
+      "y": 40,
+      "members": [
+        "event-bus",
+        "payment-service",
+        "notification-service"
+      ],
+      "positions": {
+        "event-bus": {
+          "x": 0,
+          "y": 120
+        },
+        "payment-service": {
+          "x": 370,
+          "y": 0
+        },
+        "notification-service": {
+          "x": 370,
+          "y": 240
+        }
+      }
+    }
+  ]
+}
