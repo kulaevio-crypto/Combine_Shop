@@ -1,0 +1,722 @@
+{
+  "version": 1,
+  "name": "Combine Shop · учебная архитектура (не реализована)",
+  "modules": [
+    {
+      "id": "web-client",
+      "name": "Web Client",
+      "description": "Браузерное приложение покупателя: каталог, корзина, оформление заказа. Демонстрационный компонент, не реализованный сервис.",
+      "x": 0,
+      "y": 160
+    },
+    {
+      "id": "api-gateway",
+      "name": "API Gateway",
+      "description": "Публичная HTTP-точка входа. Проверяет токен через Identity Service, маршрутизирует запросы.",
+      "x": 300,
+      "y": 160
+    },
+    {
+      "id": "identity-service",
+      "name": "Identity Service",
+      "description": "Проверка токенов и полномочий; учебный контракт проверки доступа.",
+      "x": 650,
+      "y": 0
+    },
+    {
+      "id": "order-service",
+      "name": "Order Service",
+      "description": "Создание заказа, идемпотентность по requestId, переход состояний после уведомления об оплате.",
+      "x": 650,
+      "y": 270
+    },
+    {
+      "id": "order-db",
+      "name": "Order Repository",
+      "description": "Логическое хранилище заказов; HTTP-интерфейс здесь учебная абстракция адаптера хранилища.",
+      "x": 1010,
+      "y": 370
+    },
+    {
+      "id": "event-bus",
+      "name": "Event Relay",
+      "description": "Асинхронная доставка событий с HTTP webhook; at-least-once, дубликаты допустимы.",
+      "x": 1010,
+      "y": 160
+    },
+    {
+      "id": "payment-service",
+      "name": "Payment Service",
+      "description": "Учебное подтверждение платежа. Не обрабатывает реальные деньги и не интегрируется с эквайером.",
+      "x": 1380,
+      "y": 20
+    },
+    {
+      "id": "notification-service",
+      "name": "Notification Service",
+      "description": "Получение событий о заказе и формирование демонстрационного уведомления.",
+      "x": 1380,
+      "y": 260
+    }
+  ],
+  "connections": [
+    {
+      "id": "web-gateway",
+      "source": "web-client",
+      "target": "api-gateway",
+      "apis": [
+        {
+          "id": "web-create-order",
+          "protocol": "REST / HTTP",
+          "operation": "Создать заказ",
+          "method": "POST",
+          "endpoint": "/api/orders",
+          "description": "Клиент передаёт JWT в Authorization и requestId для защиты от повторного списания; шлюз проверяет доступ и передаёт запрос.",
+          "parameters": [],
+          "requestBody": "{\n  \"requestId\": \"r-001\",\n  \"items\": [\n    {\n      \"sku\": \"book-01\",\n      \"quantity\": 1\n    }\n  ]\n}",
+          "responseBody": "{\n  \"orderId\": \"o-001\",\n  \"status\": \"PENDING_PAYMENT\"\n}",
+          "responseCodes": [
+            {
+              "code": "202",
+              "description": "Заказ принят"
+            },
+            {
+              "code": "400",
+              "description": "Некорректные позиции"
+            },
+            {
+              "code": "401",
+              "description": "Неавторизован"
+            },
+            {
+              "code": "409",
+              "description": "Конфликт requestId"
+            }
+          ]
+        },
+        {
+          "id": "web-read-order",
+          "protocol": "REST / HTTP",
+          "operation": "Получить состояние заказа",
+          "method": "GET",
+          "endpoint": "/api/orders/{orderId}",
+          "description": "Получить текущее состояние заказа. Авторизация обязательна.",
+          "parameters": [],
+          "requestBody": "{\n  \"orderId\": \"o-001\"\n}",
+          "responseBody": "{\n  \"orderId\": \"o-001\",\n  \"status\": \"PAID\"\n}",
+          "responseCodes": [
+            {
+              "code": "200",
+              "description": "Заказ найден"
+            },
+            {
+              "code": "401",
+              "description": "Неавторизован"
+            },
+            {
+              "code": "404",
+              "description": "Заказ не найден"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gateway-identity",
+      "source": "api-gateway",
+      "target": "identity-service",
+      "apis": [
+        {
+          "id": "verify-token",
+          "protocol": "REST / HTTP",
+          "operation": "Проверить токен",
+          "method": "POST",
+          "endpoint": "/internal/auth/verify",
+          "description": "Шлюз передаёт bearer token; ответ определяет userId и разрешения.",
+          "parameters": [],
+          "requestBody": "{\n  \"token\": \"<demo-token>\"\n}",
+          "responseBody": "{\n  \"userId\": \"u-001\",\n  \"permissions\": [\n    \"ORDER_CREATE\"\n  ]\n}",
+          "responseCodes": [
+            {
+              "code": "200",
+              "description": "Токен действителен"
+            },
+            {
+              "code": "401",
+              "description": "Токен недействителен"
+            },
+            {
+              "code": "503",
+              "description": "Сервис авторизации недоступен"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gateway-orders",
+      "source": "api-gateway",
+      "target": "order-service",
+      "apis": [
+        {
+          "id": "create-order",
+          "protocol": "REST / HTTP",
+          "operation": "Создать заказ",
+          "method": "POST",
+          "endpoint": "/internal/orders",
+          "description": "Idempotency key requestId. Одинаковый requestId с тем же содержимым возвращает существующий заказ; с другим содержимым — 409. Сохранение ключа и заказа атомарно.",
+          "parameters": [],
+          "requestBody": "{\n  \"userId\": \"u-001\",\n  \"requestId\": \"r-001\",\n  \"items\": [\n    {\n      \"sku\": \"book-01\",\n      \"quantity\": 1\n    }\n  ]\n}",
+          "responseBody": "{\n  \"orderId\": \"o-001\",\n  \"status\": \"PENDING_PAYMENT\"\n}",
+          "responseCodes": [
+            {
+              "code": "202",
+              "description": "Создан или найден ранее"
+            },
+            {
+              "code": "400",
+              "description": "Некорректные позиции"
+            },
+            {
+              "code": "409",
+              "description": "Повторный requestId с иным содержимым"
+            },
+            {
+              "code": "503",
+              "description": "Хранилище недоступно"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "orders-repository",
+      "source": "order-service",
+      "target": "order-db",
+      "apis": [
+        {
+          "id": "store-order",
+          "protocol": "REST / HTTP",
+          "operation": "Записать заказ",
+          "method": "POST",
+          "endpoint": "/storage/orders",
+          "description": "Учебный логический адаптер хранилища. Атомарно сохраняет заказ и ключ идемпотентности.",
+          "parameters": [],
+          "requestBody": "{\n  \"orderId\": \"o-001\",\n  \"requestId\": \"r-001\",\n  \"userId\": \"u-001\",\n  \"status\": \"PENDING_PAYMENT\"\n}",
+          "responseBody": "{\n  \"stored\": true,\n  \"version\": 1\n}",
+          "responseCodes": [
+            {
+              "code": "201",
+              "description": "Запись сохранена"
+            },
+            {
+              "code": "409",
+              "description": "Конфликт уникальности"
+            },
+            {
+              "code": "503",
+              "description": "Ошибка хранилища"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "orders-events",
+      "source": "order-service",
+      "target": "event-bus",
+      "apis": [
+        {
+          "id": "publish-order-created",
+          "protocol": "REST / HTTP",
+          "operation": "Опубликовать OrderCreated",
+          "method": "POST",
+          "endpoint": "/events/order-created",
+          "description": "Публикация через HTTP. Реальная доставка асинхронная, возможны повторные доставки. Для надёжности требуется outbox; в учебном TO-BE не реализован.",
+          "parameters": [],
+          "requestBody": "{\n  \"eventId\": \"e-001\",\n  \"orderId\": \"o-001\",\n  \"type\": \"OrderCreated\",\n  \"version\": 1\n}",
+          "responseBody": "{\n  \"accepted\": true\n}",
+          "responseCodes": [
+            {
+              "code": "202",
+              "description": "Событие принято"
+            },
+            {
+              "code": "409",
+              "description": "Дубликат eventId"
+            },
+            {
+              "code": "503",
+              "description": "Relay недоступен"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "events-payment",
+      "source": "event-bus",
+      "target": "payment-service",
+      "apis": [
+        {
+          "id": "deliver-order-created",
+          "protocol": "REST / HTTP",
+          "operation": "Передать событие OrderCreated",
+          "method": "POST",
+          "endpoint": "/webhooks/order-created",
+          "description": "HTTP webhook с повторными доставками; обработчик дедуплицирует eventId.",
+          "parameters": [],
+          "requestBody": "{\n  \"eventId\": \"e-001\",\n  \"orderId\": \"o-001\",\n  \"type\": \"OrderCreated\"\n}",
+          "responseBody": "{\n  \"acknowledged\": true\n}",
+          "responseCodes": [
+            {
+              "code": "200",
+              "description": "Доставка подтверждена"
+            },
+            {
+              "code": "409",
+              "description": "Событие уже принято"
+            },
+            {
+              "code": "503",
+              "description": "Получатель недоступен"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "payment-events",
+      "source": "payment-service",
+      "target": "event-bus",
+      "apis": [
+        {
+          "id": "publish-payment-completed",
+          "protocol": "REST / HTTP",
+          "operation": "Опубликовать PaymentCompleted",
+          "method": "POST",
+          "endpoint": "/events/payment-completed",
+          "description": "Учебная симуляция платежа без реального провайдера. Один paymentId на orderId.",
+          "parameters": [],
+          "requestBody": "{\n  \"eventId\": \"e-002\",\n  \"paymentId\": \"p-001\",\n  \"orderId\": \"o-001\",\n  \"type\": \"PaymentCompleted\"\n}",
+          "responseBody": "{\n  \"accepted\": true\n}",
+          "responseCodes": [
+            {
+              "code": "202",
+              "description": "Событие принято"
+            },
+            {
+              "code": "409",
+              "description": "Дубликат"
+            },
+            {
+              "code": "503",
+              "description": "Relay недоступен"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "events-orders",
+      "source": "event-bus",
+      "target": "order-service",
+      "apis": [
+        {
+          "id": "deliver-payment-result",
+          "protocol": "REST / HTTP",
+          "operation": "Передать PaymentCompleted",
+          "method": "POST",
+          "endpoint": "/webhooks/payment-result",
+          "description": "Order Service дедуплицирует eventId, переводит PENDING_PAYMENT в PAID; повтор не создаёт нового перехода.",
+          "parameters": [],
+          "requestBody": "{\n  \"eventId\": \"e-002\",\n  \"orderId\": \"o-001\",\n  \"paymentId\": \"p-001\",\n  \"type\": \"PaymentCompleted\"\n}",
+          "responseBody": "{\n  \"orderId\": \"o-001\",\n  \"status\": \"PAID\"\n}",
+          "responseCodes": [
+            {
+              "code": "200",
+              "description": "Состояние обновлено или подтверждён повтор"
+            },
+            {
+              "code": "404",
+              "description": "Заказ не найден"
+            },
+            {
+              "code": "409",
+              "description": "Некорректный переход состояния"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "events-notifications",
+      "source": "event-bus",
+      "target": "notification-service",
+      "apis": [
+        {
+          "id": "deliver-order-status",
+          "protocol": "REST / HTTP",
+          "operation": "Передать статус заказа",
+          "method": "POST",
+          "endpoint": "/webhooks/order-status",
+          "description": "Уведомление идемпотентно по eventId. Внешнюю почту демонстрационный проект не отправляет.",
+          "parameters": [],
+          "requestBody": "{\n  \"eventId\": \"e-002\",\n  \"orderId\": \"o-001\",\n  \"type\": \"PaymentCompleted\"\n}",
+          "responseBody": "{\n  \"acknowledged\": true\n}",
+          "responseCodes": [
+            {
+              "code": "200",
+              "description": "Доставлено"
+            },
+            {
+              "code": "503",
+              "description": "Временная ошибка"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "schemeGroups": [
+    {
+      "id": "commerce-core",
+      "name": "Commerce Core",
+      "x": 820,
+      "y": 240,
+      "members": [
+        "order-service",
+        "order-db"
+      ],
+      "positions": {
+        "order-service": {
+          "x": 0,
+          "y": 0
+        },
+        "order-db": {
+          "x": 360,
+          "y": 100
+        }
+      }
+    },
+    {
+      "id": "integration-layer",
+      "name": "Integration Layer",
+      "x": 1000,
+      "y": 40,
+      "members": [
+        "event-bus",
+        "payment-service",
+        "notification-service"
+      ],
+      "positions": {
+        "event-bus": {
+          "x": 0,
+          "y": 120
+        },
+        "payment-service": {
+          "x": 370,
+          "y": 0
+        },
+        "notification-service": {
+          "x": 370,
+          "y": 240
+        }
+      }
+    }
+  ],
+  "devLandmark": {
+    "nodes": [
+      {
+        "id": "demo-goal",
+        "title": "Цель: учебный заказ от корзины до оплаты",
+        "status": "in_progress",
+        "params": [
+          {
+            "key": "Статус",
+            "value": "in_progress"
+          },
+          {
+            "key": "Цель",
+            "value": "Показать архитектуру, контракты, трассы и карту развития на одной учебной системе."
+          },
+          {
+            "key": "Приёмка",
+            "value": "Завершённые схема и документы, корректные ссылки, проверенный импорт JSON."
+          },
+          {
+            "key": "Контекст",
+            "value": "Учебная карта. Статусы completed означают подготовленные демонстрационные артефакты, не работающие микросервисы."
+          }
+        ]
+      },
+      {
+        "id": "demo-architecture",
+        "title": "Этап 1: построить архитектуру магазина",
+        "status": "completed",
+        "params": [
+          {
+            "key": "Статус",
+            "value": "completed"
+          },
+          {
+            "key": "Цель",
+            "value": "Выделить модули, взаимодействия, вложенные схемы."
+          },
+          {
+            "key": "Приёмка",
+            "value": "8 модулей, 9 связей, 2 вложенные схемы в эталоне."
+          },
+          {
+            "key": "Контекст",
+            "value": "Учебная карта. Статусы completed означают подготовленные демонстрационные артефакты, не работающие микросервисы."
+          }
+        ]
+      },
+      {
+        "id": "demo-contracts",
+        "title": "Этап 2: описать HTTP-контракты",
+        "status": "completed",
+        "params": [
+          {
+            "key": "Статус",
+            "value": "completed"
+          },
+          {
+            "key": "Цель",
+            "value": "Описать вход, выход, коды и ограничения каждой операции."
+          },
+          {
+            "key": "Приёмка",
+            "value": "Каталоги API в каждой связи и ссылки из трассы."
+          },
+          {
+            "key": "Контекст",
+            "value": "Учебная карта. Статусы completed означают подготовленные демонстрационные артефакты, не работающие микросервисы."
+          }
+        ]
+      },
+      {
+        "id": "demo-trace",
+        "title": "Этап 3: проследить оформление заказа",
+        "status": "completed",
+        "params": [
+          {
+            "key": "Статус",
+            "value": "completed"
+          },
+          {
+            "key": "Цель",
+            "value": "Создать трассу happy path и отказа авторизации."
+          },
+          {
+            "key": "Приёмка",
+            "value": "Отдельные traceVersion:1 файлы, связанные с ID модели."
+          },
+          {
+            "key": "Контекст",
+            "value": "Учебная карта. Статусы completed означают подготовленные демонстрационные артефакты, не работающие микросервисы."
+          }
+        ]
+      },
+      {
+        "id": "demo-outbox",
+        "title": "Этап 4: обеспечить надёжную публикацию событий",
+        "status": "planned",
+        "params": [
+          {
+            "key": "Статус",
+            "value": "planned"
+          },
+          {
+            "key": "Цель",
+            "value": "Разработать transactional outbox вместо ненадёжной прямой публикации."
+          },
+          {
+            "key": "Приёмка",
+            "value": "TO-BE и испытания потери Relay; в учебном образце реализация отсутствует."
+          },
+          {
+            "key": "Контекст",
+            "value": "Учебная карта. Статусы completed означают подготовленные демонстрационные артефакты, не работающие микросервисы."
+          }
+        ]
+      },
+      {
+        "id": "demo-real-payment",
+        "title": "Этап 5: интеграция реального платёжного провайдера",
+        "status": "planned",
+        "params": [
+          {
+            "key": "Статус",
+            "value": "planned"
+          },
+          {
+            "key": "Цель",
+            "value": "Определить границы платежей, вебхуки и подтверждения."
+          },
+          {
+            "key": "Приёмка",
+            "value": "Не реализовано, тестовые деньги/секреты не допускаются."
+          },
+          {
+            "key": "Контекст",
+            "value": "Учебная карта. Статусы completed означают подготовленные демонстрационные артефакты, не работающие микросервисы."
+          }
+        ]
+      },
+      {
+        "id": "demo-notifications",
+        "title": "Этап 6: надёжные уведомления",
+        "status": "planned",
+        "params": [
+          {
+            "key": "Статус",
+            "value": "planned"
+          },
+          {
+            "key": "Цель",
+            "value": "Уточнить ретраи webhook, дедупликацию и dead-letter."
+          },
+          {
+            "key": "Приёмка",
+            "value": "Негативные сценарии и критерии будущей реализации."
+          },
+          {
+            "key": "Контекст",
+            "value": "Учебная карта. Статусы completed означают подготовленные демонстрационные артефакты, не работающие микросервисы."
+          }
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "id": "dep-1",
+        "source": "demo-architecture",
+        "target": "demo-contracts",
+        "params": [
+          {
+            "key": "Тип",
+            "value": "Учебная зависимость"
+          },
+          {
+            "key": "Описание",
+            "value": "Для демонстрации порядка планирования; не запускает работу автоматически."
+          }
+        ]
+      },
+      {
+        "id": "dep-2",
+        "source": "demo-contracts",
+        "target": "demo-trace",
+        "params": [
+          {
+            "key": "Тип",
+            "value": "Учебная зависимость"
+          },
+          {
+            "key": "Описание",
+            "value": "Для демонстрации порядка планирования; не запускает работу автоматически."
+          }
+        ]
+      },
+      {
+        "id": "dep-3",
+        "source": "demo-trace",
+        "target": "demo-outbox",
+        "params": [
+          {
+            "key": "Тип",
+            "value": "Учебная зависимость"
+          },
+          {
+            "key": "Описание",
+            "value": "Для демонстрации порядка планирования; не запускает работу автоматически."
+          }
+        ]
+      },
+      {
+        "id": "dep-4",
+        "source": "demo-trace",
+        "target": "demo-real-payment",
+        "params": [
+          {
+            "key": "Тип",
+            "value": "Учебная зависимость"
+          },
+          {
+            "key": "Описание",
+            "value": "Для демонстрации порядка планирования; не запускает работу автоматически."
+          }
+        ]
+      },
+      {
+        "id": "dep-5",
+        "source": "demo-trace",
+        "target": "demo-notifications",
+        "params": [
+          {
+            "key": "Тип",
+            "value": "Учебная зависимость"
+          },
+          {
+            "key": "Описание",
+            "value": "Для демонстрации порядка планирования; не запускает работу автоматически."
+          }
+        ]
+      },
+      {
+        "id": "dep-6",
+        "source": "demo-outbox",
+        "target": "demo-goal",
+        "params": [
+          {
+            "key": "Тип",
+            "value": "Учебная зависимость"
+          },
+          {
+            "key": "Описание",
+            "value": "Для демонстрации порядка планирования; не запускает работу автоматически."
+          }
+        ]
+      }
+    ],
+    "positions": [
+      {
+        "nodeId": "demo-goal",
+        "x": 0,
+        "y": 0
+      },
+      {
+        "nodeId": "demo-architecture",
+        "x": 300,
+        "y": 0
+      },
+      {
+        "nodeId": "demo-contracts",
+        "x": 600,
+        "y": 0
+      },
+      {
+        "nodeId": "demo-trace",
+        "x": 900,
+        "y": 0
+      },
+      {
+        "nodeId": "demo-outbox",
+        "x": 0,
+        "y": 220
+      },
+      {
+        "nodeId": "demo-real-payment",
+        "x": 300,
+        "y": 220
+      },
+      {
+        "nodeId": "demo-notifications",
+        "x": 600,
+        "y": 220
+      }
+    ]
+  }
+}
