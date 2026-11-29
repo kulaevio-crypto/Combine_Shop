@@ -1,0 +1,53 @@
+{
+  "traceVersion": 1,
+  "modelVersion": 1,
+  "id": "order-denied",
+  "name": "Заказ: отказ авторизации",
+  "description": "Учебная логическая трасса. Не исполняет реальные микросервисы.",
+  "steps": [
+    {
+      "id": "order-denied-s1",
+      "kind": "request",
+      "source": "web-client",
+      "target": "api-gateway",
+      "connectionId": "web-gateway",
+      "apiId": "web-create-order",
+      "operation": "POST /api/orders",
+      "description": "Клиент отправляет недействительный токен",
+      "correlationId": "r-001"
+    },
+    {
+      "id": "order-denied-s2",
+      "kind": "request",
+      "source": "api-gateway",
+      "target": "identity-service",
+      "connectionId": "gateway-identity",
+      "apiId": "verify-token",
+      "operation": "POST /internal/auth/verify",
+      "description": "Проверка токена",
+      "correlationId": "r-001"
+    },
+    {
+      "id": "order-denied-s3",
+      "kind": "response",
+      "source": "identity-service",
+      "target": "api-gateway",
+      "connectionId": "gateway-identity",
+      "apiId": "verify-token",
+      "operation": "401 Unauthorized",
+      "description": "Токен отклонён",
+      "correlationId": "r-001"
+    },
+    {
+      "id": "order-denied-s4",
+      "kind": "response",
+      "source": "api-gateway",
+      "target": "web-client",
+      "connectionId": "web-gateway",
+      "apiId": "web-create-order",
+      "operation": "401 Unauthorized",
+      "description": "Заказ не создан, downstream не вызваны",
+      "correlationId": "r-001"
+    }
+  ]
+}
