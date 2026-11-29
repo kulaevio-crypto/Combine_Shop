@@ -1,0 +1,163 @@
+{
+  "traceVersion": 1,
+  "modelVersion": 1,
+  "id": "order-happy",
+  "name": "Заказ: успешная оплата",
+  "description": "Учебная логическая трасса. Не исполняет реальные микросервисы.",
+  "steps": [
+    {
+      "id": "order-happy-s1",
+      "kind": "request",
+      "source": "web-client",
+      "target": "api-gateway",
+      "connectionId": "web-gateway",
+      "apiId": "web-create-order",
+      "operation": "POST /api/orders",
+      "description": "Клиент отправил requestId и товары",
+      "correlationId": "r-001"
+    },
+    {
+      "id": "order-happy-s2",
+      "kind": "request",
+      "source": "api-gateway",
+      "target": "identity-service",
+      "connectionId": "gateway-identity",
+      "apiId": "verify-token",
+      "operation": "POST /internal/auth/verify",
+      "description": "Проверка токена",
+      "correlationId": "r-001"
+    },
+    {
+      "id": "order-happy-s3",
+      "kind": "response",
+      "source": "identity-service",
+      "target": "api-gateway",
+      "connectionId": "gateway-identity",
+      "apiId": "verify-token",
+      "operation": "200 userId u-001",
+      "description": "Токен действителен",
+      "correlationId": "r-001"
+    },
+    {
+      "id": "order-happy-s4",
+      "kind": "request",
+      "source": "api-gateway",
+      "target": "order-service",
+      "connectionId": "gateway-orders",
+      "apiId": "create-order",
+      "operation": "POST /internal/orders",
+      "description": "Создание заказа",
+      "correlationId": "r-001"
+    },
+    {
+      "id": "order-happy-s5",
+      "kind": "request",
+      "source": "order-service",
+      "target": "order-db",
+      "connectionId": "orders-repository",
+      "apiId": "store-order",
+      "operation": "POST /storage/orders",
+      "description": "Атомарная запись заказа и ключа",
+      "correlationId": "r-001"
+    },
+    {
+      "id": "order-happy-s6",
+      "kind": "response",
+      "source": "order-db",
+      "target": "order-service",
+      "connectionId": "orders-repository",
+      "apiId": "store-order",
+      "operation": "201 stored",
+      "description": "Заказ сохранён",
+      "correlationId": "r-001"
+    },
+    {
+      "id": "order-happy-s7",
+      "kind": "request",
+      "source": "order-service",
+      "target": "event-bus",
+      "connectionId": "orders-events",
+      "apiId": "publish-order-created",
+      "operation": "POST /events/order-created",
+      "description": "Событие принято",
+      "correlationId": "r-001"
+    },
+    {
+      "id": "order-happy-s8",
+      "kind": "response",
+      "source": "order-service",
+      "target": "api-gateway",
+      "connectionId": "gateway-orders",
+      "apiId": "create-order",
+      "operation": "202 PENDING_PAYMENT",
+      "description": "Возврат идентификатора заказа",
+      "correlationId": "r-001"
+    },
+    {
+      "id": "order-happy-s9",
+      "kind": "response",
+      "source": "api-gateway",
+      "target": "web-client",
+      "connectionId": "web-gateway",
+      "apiId": "web-create-order",
+      "operation": "202 PENDING_PAYMENT",
+      "description": "Создание заказа принято",
+      "correlationId": "r-001"
+    },
+    {
+      "id": "order-happy-s10",
+      "kind": "request",
+      "source": "event-bus",
+      "target": "payment-service",
+      "connectionId": "events-payment",
+      "apiId": "deliver-order-created",
+      "operation": "POST /webhooks/order-created",
+      "description": "Асинхронная доставка OrderCreated",
+      "correlationId": "r-001"
+    },
+    {
+      "id": "order-happy-s11",
+      "kind": "request",
+      "source": "payment-service",
+      "target": "event-bus",
+      "connectionId": "payment-events",
+      "apiId": "publish-payment-completed",
+      "operation": "POST /events/payment-completed",
+      "description": "Демонстрационное подтверждение оплаты",
+      "correlationId": "r-001"
+    },
+    {
+      "id": "order-happy-s12",
+      "kind": "request",
+      "source": "event-bus",
+      "target": "order-service",
+      "connectionId": "events-orders",
+      "apiId": "deliver-payment-result",
+      "operation": "POST /webhooks/payment-result",
+      "description": "Переход заказа в PAID",
+      "correlationId": "r-001"
+    },
+    {
+      "id": "order-happy-s13",
+      "kind": "response",
+      "source": "order-service",
+      "target": "event-bus",
+      "connectionId": "events-orders",
+      "apiId": "deliver-payment-result",
+      "operation": "200 PAID",
+      "description": "Переход выполнен",
+      "correlationId": "r-001"
+    },
+    {
+      "id": "order-happy-s14",
+      "kind": "request",
+      "source": "event-bus",
+      "target": "notification-service",
+      "connectionId": "events-notifications",
+      "apiId": "deliver-order-status",
+      "operation": "POST /webhooks/order-status",
+      "description": "Уведомление об оплате",
+      "correlationId": "r-001"
+    }
+  ]
+}
